@@ -18774,48 +18774,65 @@ window.peopleBulkDownload=function(){
   download('jic-new-accounts.csv',lines.join('\n'));
 };
 
-// ── Roles editor ──
-var ROLE_INFO={admin:['🛡 Admin','Manages people, tests and settings'],teacher:['👨‍🏫 Teacher','Creates tests, runs classes, grades results'],student:['📝 Student','Takes tests and joins classes']};
+// ── Roles editor (student = student only; staff = teacher and/or admin) ──
+var INFO={student:['📝 Student','Takes tests and joins classes. Cannot switch to any other portal.'],
+          teacher:['👨‍🏫 Teacher','Creates tests, runs classes, grades results'],
+          admin:['🛡 Admin','Manages people, tests and settings']};
+
 window.peopleRolesOpen=function(id){
   var u=S.users.filter(function(x){return x.id===id;})[0]; if(!u) return;
   closeModal('mo-pp-roles');
   var cur=rolesOf(u), self=(id===CU.uid);
+  var isStu=cur.indexOf('student')>-1 && cur.indexOf('teacher')<0 && cur.indexOf('admin')<0;
+  var lockAdmin=self&&cur.indexOf('admin')>-1;
   var m=document.createElement('div'); m.className='mo open'; m.id='mo-pp-roles'; m.dataset.uid=id;
   m.onclick=function(e){ if(e.target===m) closeModal('mo-pp-roles'); };
+  function box(t,idv,checked,dis,sub){
+    return '<label style="display:flex;align-items:flex-start;gap:10px;padding:10px 12px;border:1px solid var(--b);border-radius:var(--r);margin-bottom:8px;cursor:pointer">'+
+      '<input type="'+t+'" '+(t==='radio'?'name="pprl-kind" ':'')+'id="'+idv+'" '+(checked?'checked ':'')+(dis?'disabled ':'')+'onchange="peopleRolesSync()" style="margin-top:3px">'+sub+'</label>';
+  }
   m.innerHTML=
    '<div class="mb" style="max-width:460px">'+
-     '<div class="mh"><div class="mt">Roles — '+esc(u.name||u.email)+'</div><button class="btn btn-sm" onclick="document.getElementById(\'mo-pp-roles\').remove()">✕</button></div>'+
+     '<div class="mh"><div class="mt">Account type — '+esc(u.name||u.email)+'</div><button class="btn btn-sm" onclick="document.getElementById(\'mo-pp-roles\').remove()">✕</button></div>'+
      '<div class="mbd">'+
-       '<div class="pp-note">Anyone with more than one role gets a <strong>Switch portal</strong> button at the top of the screen.</div>'+
-       ['admin','teacher','student'].map(function(r){
-         var lock=self&&r==='admin'&&cur.indexOf('admin')>-1;
-         return '<label style="display:flex;align-items:flex-start;gap:10px;padding:10px 12px;border:1px solid var(--b);border-radius:var(--r);margin-bottom:8px;cursor:pointer">'+
-           '<input type="checkbox" id="pprl-'+r+'" '+(cur.indexOf(r)>-1?'checked ':'')+(lock?'disabled ':'')+'onchange="peopleRolesSync()" style="margin-top:3px">'+
-           '<div><div style="font-size:14px;font-weight:600">'+ROLE_INFO[r][0]+(lock?' <span style="font-size:11px;color:var(--mu);font-weight:400">(you can’t remove your own)</span>':'')+'</div>'+
-           '<div style="font-size:12px;color:var(--mu)">'+ROLE_INFO[r][1]+'</div></div></label>';
-       }).join('')+
-       '<div class="fr" style="margin-top:12px"><label class="fl">Opens to (default portal)</label><select class="inp" id="pprl-primary"></select></div>'+
+       '<div class="pp-note">Students and teachers stay in their own portal. Only staff can hold Teacher and Admin together, which adds a <strong>Switch portal</strong> button.</div>'+
+       box('radio','pprl-kind-student',isStu,lockAdmin,'<div><div style="font-size:14px;font-weight:600">'+INFO.student[0]+'</div><div style="font-size:12px;color:var(--mu)">'+INFO.student[1]+'</div></div>')+
+       box('radio','pprl-kind-staff',!isStu,false,'<div><div style="font-size:14px;font-weight:600">👔 Staff</div><div style="font-size:12px;color:var(--mu)">Teacher, Admin, or both</div></div>')+
+       '<div id="pprl-staff" style="margin:0 0 8px 28px">'+
+         '<label style="display:flex;gap:8px;align-items:center;font-size:13px;margin-bottom:6px"><input type="checkbox" id="pprl-teacher" '+(cur.indexOf('teacher')>-1?'checked ':'')+'onchange="peopleRolesSync()"> '+INFO.teacher[0]+'</label>'+
+         '<label style="display:flex;gap:8px;align-items:center;font-size:13px"><input type="checkbox" id="pprl-admin" '+(cur.indexOf('admin')>-1?'checked ':'')+(lockAdmin?'disabled ':'')+'onchange="peopleRolesSync()"> '+INFO.admin[0]+(lockAdmin?' <span style="font-size:11px;color:var(--mu)">(you can’t remove your own)</span>':'')+'</label>'+
+       '</div>'+
+       '<div class="fr" id="pprl-primary-row" style="margin-top:12px"><label class="fl">Opens to (default portal)</label><select class="inp" id="pprl-primary"></select></div>'+
      '</div>'+
      '<div class="mf"><button class="btn" onclick="document.getElementById(\'mo-pp-roles\').remove()">Cancel</button>'+
-       '<button class="btn btn-p" onclick="peopleRolesSave()">Save roles</button></div>'+
+       '<button class="btn btn-p" onclick="peopleRolesSave()">Save</button></div>'+
    '</div>';
   document.body.appendChild(m);
   m._primary=u.role;
   peopleRolesSync();
 };
+
+function pickedRoles(){
+  var st=document.getElementById('pprl-kind-student');
+  if(st&&st.checked) return ['student'];
+  return ['admin','teacher'].filter(function(r){ var c=document.getElementById('pprl-'+r); return c&&c.checked; });
+}
 window.peopleRolesSync=function(){
   var sel=document.getElementById('pprl-primary'); if(!sel) return;
   var m=document.getElementById('mo-pp-roles');
+  var st=document.getElementById('pprl-kind-student'), isStu=st&&st.checked;
+  var sf=document.getElementById('pprl-staff'); if(sf) sf.style.display=isStu?'none':'';
+  var checked=pickedRoles();
+  var row=document.getElementById('pprl-primary-row'); if(row) row.style.display=checked.length>1?'':'none';
   var keep=sel.value||(m&&m._primary);
-  var checked=['admin','teacher','student'].filter(function(r){ var c=document.getElementById('pprl-'+r); return c&&c.checked; });
-  sel.innerHTML=checked.map(function(r){ return '<option value="'+r+'">'+ROLE_INFO[r][0]+'</option>'; }).join('');
+  sel.innerHTML=checked.map(function(r){ return '<option value="'+r+'">'+INFO[r][0]+'</option>'; }).join('');
   sel.value=checked.indexOf(keep)>-1?keep:(checked[0]||'');
 };
 window.peopleRolesSave=function(){
   var m=document.getElementById('mo-pp-roles'); if(!m) return;
   var id=m.dataset.uid, u=S.users.filter(function(x){return x.id===id;})[0]; if(!u) return;
-  var roles=['admin','teacher','student'].filter(function(r){ return document.getElementById('pprl-'+r).checked; });
-  if(!roles.length){ showToast('Pick at least one role.','err'); return; }
+  var roles=pickedRoles();
+  if(!roles.length){ showToast('Pick Teacher, Admin, or both.','err'); return; }
   var primary=val('pprl-primary'); if(roles.indexOf(primary)<0) primary=roles[0];
   db.collection('users').doc(id).update({roles:roles,role:primary}).then(function(){
     u.roles=roles; u.role=primary;
@@ -18825,9 +18842,10 @@ window.peopleRolesSave=function(){
       if(window.refreshPortalSwitch) refreshPortalSwitch();
     }
     closeModal('mo-pp-roles'); render();
-    showToast('✓ Roles updated for '+(u.name||u.email)+'. They apply the next time they sign in.');
+    showToast('✓ Updated '+(u.name||u.email)+'. Applies the next time they sign in.');
   }).catch(function(e){ showToast('Error: '+e.message,'err'); });
 };
+
 
 // ── Self-registration is now hidden (admin creates all accounts) ──
 var rt=document.getElementById('rtab'); if(rt) rt.style.display='none';
@@ -20092,79 +20110,6 @@ console.log('JIC IELTS — remove assignment loaded ✓');
 </script>
 <script>
 (function(){
-// ── Role rules: Student = student only. Staff = Teacher and/or Admin. No student↔teacher switching. ──
-function rolesOf(u){ return (u.roles&&u.roles.length)?u.roles:(u.role?[u.role]:[]); }
-var INFO={student:['📝 Student','Takes tests and joins classes. Cannot switch to any other portal.'],
-          teacher:['👨‍🏫 Teacher','Creates tests, runs classes, grades results'],
-          admin:['🛡 Admin','Manages people, tests and settings']};
-
-window.peopleRolesOpen=function(id){
-  var u=S.users.filter(function(x){return x.id===id;})[0]; if(!u) return;
-  closeModal('mo-pp-roles');
-  var cur=rolesOf(u), self=(id===CU.uid);
-  var isStu=cur.indexOf('student')>-1 && cur.indexOf('teacher')<0 && cur.indexOf('admin')<0;
-  var lockAdmin=self&&cur.indexOf('admin')>-1;
-  var m=document.createElement('div'); m.className='mo open'; m.id='mo-pp-roles'; m.dataset.uid=id;
-  m.onclick=function(e){ if(e.target===m) closeModal('mo-pp-roles'); };
-  function box(t,idv,checked,dis,sub){
-    return '<label style="display:flex;align-items:flex-start;gap:10px;padding:10px 12px;border:1px solid var(--b);border-radius:var(--r);margin-bottom:8px;cursor:pointer">'+
-      '<input type="'+t+'" '+(t==='radio'?'name="pprl-kind" ':'')+'id="'+idv+'" '+(checked?'checked ':'')+(dis?'disabled ':'')+'onchange="peopleRolesSync()" style="margin-top:3px">'+sub+'</label>';
-  }
-  m.innerHTML=
-   '<div class="mb" style="max-width:460px">'+
-     '<div class="mh"><div class="mt">Account type — '+esc(u.name||u.email)+'</div><button class="btn btn-sm" onclick="document.getElementById(\'mo-pp-roles\').remove()">✕</button></div>'+
-     '<div class="mbd">'+
-       '<div class="pp-note">Students and teachers stay in their own portal. Only staff can hold Teacher and Admin together, which adds a <strong>Switch portal</strong> button.</div>'+
-       box('radio','pprl-kind-student',isStu,lockAdmin,'<div><div style="font-size:14px;font-weight:600">'+INFO.student[0]+'</div><div style="font-size:12px;color:var(--mu)">'+INFO.student[1]+'</div></div>')+
-       box('radio','pprl-kind-staff',!isStu,false,'<div><div style="font-size:14px;font-weight:600">👔 Staff</div><div style="font-size:12px;color:var(--mu)">Teacher, Admin, or both</div></div>')+
-       '<div id="pprl-staff" style="margin:0 0 8px 28px">'+
-         '<label style="display:flex;gap:8px;align-items:center;font-size:13px;margin-bottom:6px"><input type="checkbox" id="pprl-teacher" '+(cur.indexOf('teacher')>-1?'checked ':'')+'onchange="peopleRolesSync()"> '+INFO.teacher[0]+'</label>'+
-         '<label style="display:flex;gap:8px;align-items:center;font-size:13px"><input type="checkbox" id="pprl-admin" '+(cur.indexOf('admin')>-1?'checked ':'')+(lockAdmin?'disabled ':'')+'onchange="peopleRolesSync()"> '+INFO.admin[0]+(lockAdmin?' <span style="font-size:11px;color:var(--mu)">(you can’t remove your own)</span>':'')+'</label>'+
-       '</div>'+
-       '<div class="fr" id="pprl-primary-row" style="margin-top:12px"><label class="fl">Opens to (default portal)</label><select class="inp" id="pprl-primary"></select></div>'+
-     '</div>'+
-     '<div class="mf"><button class="btn" onclick="document.getElementById(\'mo-pp-roles\').remove()">Cancel</button>'+
-       '<button class="btn btn-p" onclick="peopleRolesSave()">Save</button></div>'+
-   '</div>';
-  document.body.appendChild(m);
-  m._primary=u.role;
-  peopleRolesSync();
-};
-
-function pickedRoles(){
-  var st=document.getElementById('pprl-kind-student');
-  if(st&&st.checked) return ['student'];
-  return ['admin','teacher'].filter(function(r){ var c=document.getElementById('pprl-'+r); return c&&c.checked; });
-}
-window.peopleRolesSync=function(){
-  var sel=document.getElementById('pprl-primary'); if(!sel) return;
-  var m=document.getElementById('mo-pp-roles');
-  var st=document.getElementById('pprl-kind-student'), isStu=st&&st.checked;
-  var sf=document.getElementById('pprl-staff'); if(sf) sf.style.display=isStu?'none':'';
-  var checked=pickedRoles();
-  var row=document.getElementById('pprl-primary-row'); if(row) row.style.display=checked.length>1?'':'none';
-  var keep=sel.value||(m&&m._primary);
-  sel.innerHTML=checked.map(function(r){ return '<option value="'+r+'">'+INFO[r][0]+'</option>'; }).join('');
-  sel.value=checked.indexOf(keep)>-1?keep:(checked[0]||'');
-};
-window.peopleRolesSave=function(){
-  var m=document.getElementById('mo-pp-roles'); if(!m) return;
-  var id=m.dataset.uid, u=S.users.filter(function(x){return x.id===id;})[0]; if(!u) return;
-  var roles=pickedRoles();
-  if(!roles.length){ showToast('Pick Teacher, Admin, or both.','err'); return; }
-  var primary=val('pprl-primary'); if(roles.indexOf(primary)<0) primary=roles[0];
-  db.collection('users').doc(id).update({roles:roles,role:primary}).then(function(){
-    u.roles=roles; u.role=primary;
-    if(id===CU.uid){
-      window._myRoles=roles;
-      if(window._myDoc){ window._myDoc.roles=roles; window._myDoc.role=primary; }
-      if(window.refreshPortalSwitch) refreshPortalSwitch();
-    }
-    closeModal('mo-pp-roles'); render();
-    showToast('✓ Updated '+(u.name||u.email)+'. Applies the next time they sign in.');
-  }).catch(function(e){ showToast('Error: '+e.message,'err'); });
-};
-
 // Safety net: a student is never offered a portal switch, even if old data lists extra roles.
 var _rps=window.refreshPortalSwitch;
 if(typeof _rps==='function'){
